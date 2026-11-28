@@ -1,0 +1,435 @@
+/* ============================================
+   FF SENSI PRO — Vanilla JS Application
+   ============================================ */
+(function () {
+  "use strict";
+
+  /* ---------- Utilities ---------- */
+  const $ = (sel, ctx = document) => ctx.querySelector(sel);
+  const $$ = (sel, ctx = document) => Array.from(ctx.querySelectorAll(sel));
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  const showToast = (msg) => {
+    const toast = $("#toast");
+    toast.textContent = msg;
+    toast.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.remove("show"), 2200);
+  };
+
+  const copyText = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} COPIED ✅`);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      showToast(`${label} COPIED ✅`);
+    }
+  };
+
+  /* ---------- Navbar ---------- */
+  const navbar = $("#navbar");
+  const navToggle = $("#navToggle");
+  const navLinks = $("#navLinks");
+
+  window.addEventListener("scroll", () => {
+    navbar.classList.toggle("scrolled", window.scrollY > 30);
+    highlightNav();
+  }, { passive: true });
+
+  navToggle.addEventListener("click", () => {
+    const open = navLinks.classList.toggle("open");
+    navToggle.classList.toggle("open", open);
+    navToggle.setAttribute("aria-expanded", String(open));
+  });
+
+  $$(".nav-link").forEach(link =>
+    link.addEventListener("click", () => {
+      navLinks.classList.remove("open");
+      navToggle.classList.remove("open");
+      navToggle.setAttribute("aria-expanded", "false");
+    })
+  );
+
+  // Active nav highlight on scroll
+  const sections = ["home", "generator", "pc-settings", "tips", "about", "contact"];
+  function highlightNav() {
+    let current = "home";
+    for (const id of sections) {
+      const el = document.getElementById(id);
+      if (el && el.getBoundingClientRect().top <= 120) current = id;
+    }
+    $$(".nav-link").forEach(l =>
+      l.classList.toggle("active", l.getAttribute("href") === `#${current}`)
+    );
+  }
+
+  /* ---------- Footer year ---------- */
+  $("#year").textContent = new Date().getFullYear();
+
+  /* ---------- Hero particles ---------- */
+  (function makeParticles() {
+    const wrap = $(".particles");
+    for (let i = 0; i < 24; i++) {
+      const s = document.createElement("span");
+      s.style.left = `${rand(2, 98)}%`;
+      s.style.bottom = `${rand(-10, 10)}%`;
+      s.style.animationDuration = `${rand(7, 16)}s`;
+      s.style.animationDelay = `${rand(0, 12)}s`;
+      s.style.width = s.style.height = `${rand(2, 5)}px`;
+      wrap.appendChild(s);
+    }
+  })();
+
+  /* ---------- Animated counters ---------- */
+  (function counters() {
+    const els = $$(".stat-num");
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (!e.isIntersecting) return;
+        const el = e.target;
+        const target = +el.dataset.count;
+        const dur = 1400;
+        const t0 = performance.now();
+        const tick = now => {
+          const p = clamp((now - t0) / dur, 0, 1);
+          el.textContent = Math.floor(target * (1 - Math.pow(1 - p, 3))).toLocaleString();
+          if (p < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        io.unobserve(el);
+      });
+    }, { threshold: 0.5 });
+    els.forEach(el => io.observe(el));
+  })();
+
+  /* ---------- Reveal on scroll ---------- */
+  (function reveal() {
+    const targets = $$(".g-card, .gen-card, .results-card, .perf-box, .faq-item, .about-card, .contact-form, .disclaimer-bar");
+    targets.forEach(t => t.classList.add("reveal"));
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (e.isIntersecting) { e.target.classList.add("visible"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.12 });
+    targets.forEach(t => io.observe(t));
+  })();
+
+  /* ---------- FAQ accordion ---------- */
+  $$(".faq-item").forEach(item => {
+    const q = $(".faq-q", item);
+    const a = $(".faq-a", item);
+    q.addEventListener("click", () => {
+      const isOpen = item.classList.contains("open");
+      $$(".faq-item.open").forEach(o => {
+        o.classList.remove("open");
+        $(".faq-a", o).style.maxHeight = null;
+      });
+      if (!isOpen) {
+        item.classList.add("open");
+        a.style.maxHeight = a.scrollHeight + "px";
+      }
+    });
+  });
+
+  /* ============================================
+     SENSITIVITY GENERATION ENGINE
+     ============================================ */
+  const SENSI_LABELS = {
+    general:   "General Sensitivity",
+    redDot:    "Red Dot",
+    scope2x:   "2X Scope",
+    scope4x:   "4X Scope",
+    sniper:    "Sniper Scope",
+    freeLook:  "Free Look"
+  };
+
+  // Base profiles per platform
+  const PLATFORM_BASE = {
+    android: { general: 92, redDot: 88, scope2x: 82, scope4x: 70, sniper: 42, freeLook: 68 },
+    ios:     { general: 90, redDot: 86, scope2x: 80, scope4x: 68, sniper: 40, freeLook: 66 },
+    pc:      { general: 96, redDot: 92, scope2x: 86, scope4x: 74, sniper: 50, freeLook: 75 }
+  };
+
+  // Device tuning offsets (small hardware-feel adjustments)
+  const DEVICE_MOD = {
+    samsung: { g: 0,  s: 0 },
+    xiaomi:  { g: 2,  s: 1 },
+    realme:  { g: 1,  s: 1 },
+    oppo:    { g: -1, s: 0 },
+    vivo:    { g: -1, s: 1 },
+    infinix: { g: 1,  s: 0 },
+    tecno:   { g: 0,  s: 1 },
+    iphone:  { g: 0,  s: 0 },
+    other:   { g: 0,  s: 0 }
+  };
+
+  // RAM affects control: low-RAM jitter → slightly lower values
+  const RAM_MOD = { 2: -4, 3: -3, 4: -2, 6: 0, 8: 1, 12: 2, 16: 3 };
+
+  // Playstyle multipliers (per key)
+  const STYLE_MOD = {
+    drag:     { general: 8,  redDot: 7,  scope2x: 4,  scope4x: 2,  sniper: 0,  freeLook: 4  },
+    onetap:   { general: 4,  redDot: 5,  scope2x: 3,  scope4x: 1,  sniper: 0,  freeLook: 2  },
+    close:    { general: 6,  redDot: 6,  scope2x: 3,  scope4x: 0,  sniper: -2, freeLook: 5  },
+    long:     { general: -2, redDot: -2, scope2x: 2,  scope4x: 6,  sniper: 6,  freeLook: -2 },
+    balanced: { general: 2,  redDot: 2,  scope2x: 1,  scope4x: 2,  sniper: 2,  freeLook: 1  }
+  };
+
+  // Optional DPI tuning
+  const DPI_MOD = { 400: -2, 480: 2, 520: 3, 600: 5 };
+  const STYLE_NAMES = {
+    drag: "Drag Headshot", onetap: "One Tap Headshot", close: "Close Range",
+    long: "Long Range", balanced: "Balanced Gameplay"
+  };
+  const DEVICE_NAMES = {
+    samsung: "Samsung", xiaomi: "Xiaomi / Redmi", realme: "Realme", oppo: "Oppo",
+    vivo: "Vivo", infinix: "Infinix", tecno: "Tecno", iphone: "iPhone", other: "Other"
+  };
+  const PLATFORM_NAMES = { android: "Android", ios: "iPhone / iOS", pc: "PC / Emulator" };
+
+  function generateSensi(opts, jitter = true) {
+    const base = PLATFORM_BASE[opts.platform];
+    const dev = DEVICE_MOD[opts.device] || DEVICE_MOD.other;
+    const ram = RAM_MOD[opts.ram] ?? 0;
+    const style = STYLE_MOD[opts.style] || STYLE_MOD.balanced;
+    const dpi = opts.dpiVal && DPI_MOD[opts.dpiVal] !== undefined ? DPI_MOD[opts.dpiVal] : 0;
+
+    const out = {};
+    for (const key of Object.keys(SENSI_LABELS)) {
+      let v = base[key] + style[key] + (key === "sniper" || key === "scope4x" ? dev.s : dev.g) + ram + (key === "general" ? dpi : Math.round(dpi / 2));
+      if (jitter) v += rand(-2, 2); // small variation on regenerate
+      out[key] = clamp(v, key === "sniper" ? 20 : 40, 100);
+    }
+    return out;
+  }
+
+  /* ---------- Form state ---------- */
+  const genForm = $("#genForm");
+  const styleGroup = $("#styleGroup");
+  let selectedStyle = null;
+  let lastResults = null;
+
+  // Style chips
+  $$(".chip", styleGroup).forEach(chip => {
+    chip.addEventListener("click", () => {
+      $$(".chip", styleGroup).forEach(c => c.classList.remove("selected"));
+      chip.classList.add("selected");
+      selectedStyle = chip.dataset.value;
+      setError("style", "");
+      saveState();
+    });
+  });
+
+  // Custom DPI field toggle
+  const dpiSel = $("#dpi");
+  const dpiCustom = $("#dpiCustom");
+  dpiSel.addEventListener("change", () => {
+    const custom = dpiSel.value === "custom";
+    dpiCustom.classList.toggle("hidden", !custom);
+    if (custom) dpiCustom.focus();
+    saveState();
+  });
+
+  // Validation helpers
+  function setError(field, msg) {
+    const el = $(`.field-error[data-for="${field}"]`);
+    if (el) el.textContent = msg;
+  }
+  function validateForm() {
+    let ok = true;
+    const platform = $("#platform").value;
+    const device = $("#device").value;
+    const ram = $("#ram").value;
+
+    if (!platform) { setError("platform", "Please select a platform."); ok = false; } else setError("platform", "");
+    if (!device)  { setError("device", "Please select a device."); ok = false; } else setError("device", "");
+    if (!ram)     { setError("ram", "Please select your RAM."); ok = false; } else setError("ram", "");
+    if (!selectedStyle) { setError("style", "Please choose a gameplay style."); ok = false; } else setError("style", "");
+
+    if (dpiSel.value === "custom") {
+      const v = parseInt(dpiCustom.value, 10);
+      if (!v || v < 100 || v > 2000) {
+        dpiCustom.style.borderColor = "var(--red)";
+        showToast("CUSTOM DPI MUST BE 100–2000 ⚠️");
+        return false;
+      }
+      dpiCustom.style.borderColor = "";
+    }
+    return ok;
+  }
+
+  /* ---------- Render results ---------- */
+  const resultsCard = $("#resultsCard");
+  const sensiGrid = $("#sensiGrid");
+
+  function renderResults(data, meta, jitter = true) {
+    const values = generateSensi(data, jitter);
+    lastResults = { values, meta };
+
+    sensiGrid.innerHTML = "";
+    for (const [key, label] of Object.entries(SENSI_LABELS)) {
+      const v = values[key];
+      const item = document.createElement("div");
+      item.className = "sensi-item";
+      item.innerHTML = `
+        <button class="sensi-copy" data-key="${key}" title="Copy ${label}">⧉ Copy</button>
+        <div class="sensi-name">${label}</div>
+        <div class="sensi-value">${v}</div>
+        <div class="sensi-bar"><div class="sensi-bar-fill" data-target="${v}"></div></div>`;
+      sensiGrid.appendChild(item);
+    }
+    // Animate bars
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        $$(".sensi-bar-fill", sensiGrid).forEach(b => (b.style.width = b.dataset.target + "%"))
+      )
+    );
+
+    $("#resultsMeta").textContent =
+      `${meta.platform} · ${meta.device} · ${meta.ram}GB RAM · ${meta.style}` +
+      (meta.dpi ? ` · DPI ${meta.dpi}` : "");
+
+    $("#dpiNote").textContent = data.platform === "pc"
+      ? "💡 PC players: pair these with 400–800 mouse DPI and disable mouse acceleration."
+      : "💡 Tip: change one value by ±5 at a time and test in training mode before your next match.";
+
+    resultsCard.classList.remove("hidden");
+    resultsCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+    // Individual copy buttons (delegated)
+    $$(".sensi-copy", sensiGrid).forEach(btn =>
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.key;
+        copyText(`${SENSI_LABELS[key]}: ${values[key]}`, SENSI_LABELS[key].toUpperCase());
+      })
+    );
+  }
+
+  /* ---------- Copy all / regenerate / reset ---------- */
+  $("#copyAllBtn").addEventListener("click", () => {
+    if (!lastResults) return;
+    const { values, meta } = lastResults;
+    const text =
+      `⚡ FF SENSI PRO — ${meta.platform} | ${meta.device} | ${meta.ram}GB RAM | ${meta.style}\n` +
+      Object.entries(SENSI_LABELS)
+        .map(([k, l]) => `${l}: ${values[k]}`)
+        .join("\n");
+    copyText(text, "ALL SETTINGS");
+  });
+
+  $("#regenBtn").addEventListener("click", () => {
+    if (!lastResults) return;
+    const data = currentFormData();
+    renderResults(data, lastResults.meta, true);
+    showToast("NEW VARIATION GENERATED 🔄");
+  });
+
+  $("#resetBtn").addEventListener("click", () => {
+    genForm.reset();
+    dpiCustom.classList.add("hidden");
+    $$(".chip", styleGroup).forEach(c => c.classList.remove("selected"));
+    selectedStyle = null;
+    resultsCard.classList.add("hidden");
+    lastResults = null;
+    localStorage.removeItem("ffsensi_state");
+    showToast("FORM RESET ↺");
+    $("#generator").scrollIntoView({ behavior: "smooth" });
+  });
+
+  function currentFormData() {
+    return {
+      platform: $("#platform").value,
+      device: $("#device").value,
+      ram: $("#ram").value,
+      style: selectedStyle,
+      dpiVal: dpiSel.value === "custom" ? dpiCustom.value : dpiSel.value
+    };
+  }
+
+  /* ---------- localStorage persistence ---------- */
+  const LS_KEY = "ffsensi_state";
+  function saveState() {
+    const state = {
+      platform: $("#platform").value,
+      device: $("#device").value,
+      ram: $("#ram").value,
+      style: selectedStyle,
+      dpi: dpiSel.value,
+      dpiCustom: dpiCustom.value
+    };
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch {}
+  }
+  function loadState() {
+    let state = null;
+    try { state = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch {}
+    if (!state) return;
+
+    if (state.platform) $("#platform").value = state.platform;
+    if (state.device) $("#device").value = state.device;
+    if (state.ram) $("#ram").value = state.ram;
+    if (state.style) {
+      selectedStyle = state.style;
+      $$(".chip", styleGroup).forEach(c =>
+        c.classList.toggle("selected", c.dataset.value === state.style)
+      );
+    }
+    if (state.dpi) {
+      dpiSel.value = state.dpi;
+      if (state.dpi === "custom") {
+        dpiCustom.classList.remove("hidden");
+        if (state.dpiCustom) dpiCustom.value = state.dpiCustom;
+      }
+    }
+  }
+  loadState();
+  ["platform", "device", "ram"].forEach(id =>
+    $("#" + id).addEventListener("change", saveState)
+  );
+
+  /* ---------- Submit ---------- */
+  genForm.addEventListener("submit", e => {
+    e.preventDefault();
+    if (!validateForm()) { showToast("PLEASE COMPLETE ALL REQUIRED FIELDS ⚠️"); return; }
+
+    const data = currentFormData();
+    const meta = {
+      platform: PLATFORM_NAMES[data.platform],
+      device: DEVICE_NAMES[data.device],
+      ram: data.ram,
+      style: STYLE_NAMES[data.style],
+      dpi: data.dpiVal && data.dpiVal !== "auto" ? data.dpiVal : ""
+    };
+    renderResults(data, meta, true);
+    saveState();
+    showToast("SENSITIVITY GENERATED ⚡");
+  });
+
+  /* ---------- Contact form ---------- */
+  const contactForm = $("#contactForm");
+  contactForm.addEventListener("submit", e => {
+    e.preventDefault();
+    let ok = true;
+    const name = $("#cName").value.trim();
+    const email = $("#cEmail").value.trim();
+    const msg = $("#cMsg").value.trim();
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+    setError("cName", name ? "" : "Name is required."); ok = ok && !!name;
+    setError("cEmail", emailOk ? "" : "Enter a valid email."); ok = ok && emailOk;
+    setError("cMsg", msg.length >= 5 ? "" : "Message must be at least 5 characters."); ok = ok && msg.length >= 5;
+    if (!ok) return;
+
+    contactForm.reset();
+    const s = $("#contactSuccess");
+    s.classList.remove("hidden");
+    setTimeout(() => s.classList.add("hidden"), 4000);
+    showToast("MESSAGE SENT 🚀");
+  });
+})();
